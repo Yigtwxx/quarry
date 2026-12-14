@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+# Local runs: answer cache, traces, downloaded task files
+.cache/
+traces/
+
+# Working notes that stay on my machine
+CLAUDE.md
+.claude/
+docs/superpowers/
+docs/ui-mockup/
+
+# OS
+.DS_Store
