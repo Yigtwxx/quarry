@@ -886,3 +886,8 @@ def test_about_page_names_every_tool_that_runs_on_the_space() -> None:
     assert "Three things run on this Space" in about
     for name in ("Stockfish", "YouTube", "<code>open_url</code>"):
         assert name in about
+
+
+def test_page_is_not_rendered_on_the_server() -> None:
+    # A Space turns that on by default, and Gradio's own styles then win over the page's.
+    assert app.LAUNCH_OPTIONS["ssr_mode"] is False

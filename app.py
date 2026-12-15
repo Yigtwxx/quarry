@@ -573,13 +573,14 @@ footer { display: none !important; }
 .q-page {
   display: grid !important; max-width: 1240px; margin: 0 auto; padding: 0 24px;
   grid-template-columns: minmax(0, 532fr) 48px minmax(0, 252fr) 40px minmax(0, 320fr);
-  grid-template-rows: 56px 1fr auto auto 1fr 40px auto 40px auto auto 1fr;
+  grid-template-rows: 56px repeat(4, auto) 40px auto 40px auto auto 1fr;
 }
 .q-page > .q-flat, .q-flat > .html-container, .q-flat > .html-container > div, .q-progress {
   display: contents;
 }
-.q-head { grid-column: 1; grid-row: 3; }
-.q-page > .q-cta { grid-column: 1; grid-row: 4; margin-top: 28px; gap: 14px; }
+/* Both lean on the line between them, which keeps them centred next to FIG 0.1. */
+.q-head { grid-column: 1; grid-row: 3; align-self: end; }
+.q-page > .q-cta { grid-column: 1; grid-row: 4; align-self: start; margin-top: 28px; gap: 14px; }
 .q-fig {
   grid-column: 3 / 6; grid-row: 2 / 6; align-self: start; margin: 0;
   border-left: 1px solid #23252a; padding-left: 32px;
@@ -716,6 +717,7 @@ LAUNCH_OPTIONS: dict[str, Any] = {
     "css": CSS,
     "head": HEAD,
     "favicon_path": ASSETS_DIR / "favicon.ico",
+    "ssr_mode": False,  # on by default on Spaces, where Gradio's styles then override CSS
 }
 
 
