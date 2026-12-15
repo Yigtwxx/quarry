@@ -14,6 +14,8 @@ dependencies = [
     "python-chess",
     "faster-whisper",
     "av<19",  # faster-whisper 1.2.1 passes an argument that PyAV 19 removed
+    # CTranslate2 needs it to run whisper on an NVIDIA GPU.
+    "nvidia-cublas-cu12; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "youtube-transcript-api",
     "yt-dlp",
     "huggingface_hub",

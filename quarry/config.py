@@ -9,6 +9,7 @@ TOOL_DEADLINE_S = 240.0  # one client tool call; a download or an engine can han
 CONCURRENCY = 4
 FILE_TTL_S = 3_600
 WHISPER_MODEL = "small"
+ZEROGPU_DURATION_S = 60  # GPU time to ask for per audio file
 PRICE_PER_MTOK = {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00}
 WEB_SEARCH_USD = 0.01
 # Where the GAIA dataset, the leaderboards and other people's Spaces live.
