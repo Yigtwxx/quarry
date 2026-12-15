@@ -37,6 +37,8 @@ CODE_MAX_CHARS = 1_000_000  # a call from code hands it to the script
 BYTES_PER_CHAR = 4  # the most UTF-8 needs, so the byte cap never cuts below the character cap
 CHUNK_BYTES = 16_384
 
+WEB_FETCH_HINT = "; try web_fetch for this URL"
+
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 _TEXT_SUBTYPES = frozenset(
@@ -116,7 +118,7 @@ def _normalise_name(host: str) -> str:
     return name
 
 
-def _is_blocked(host: str) -> bool:
+def is_blocked(host: str) -> bool:
     return any(host == domain or host.endswith(f".{domain}") for domain in BLOCKED_DOMAINS)
 
 
@@ -150,7 +152,7 @@ def _check_url(url: str) -> tuple[str, str]:
         host, netloc = str(address), f"[{address}]"
     else:
         host = netloc = _normalise_name(raw_host)
-    if _is_blocked(host):
+    if is_blocked(host):
         raise ToolError(f"{host} is a blocked domain")
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         netloc = f"{netloc}:{port}"
@@ -334,8 +336,8 @@ def _fetch(
                     text, truncated = _read_text(response, max_chars, deadline)
                 elif response.status_code < 400:
                     raise ToolError(
-                        f"open_url reads text only (content type: {media_type or 'none'}); "
-                        "try web_fetch for this URL"
+                        f"open_url reads text only (content type: {media_type or 'none'})"
+                        + WEB_FETCH_HINT
                     )
                 return {
                     "status": response.status_code,

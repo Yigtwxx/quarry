@@ -23,7 +23,8 @@ from quarry.cache import AnswerCache  # noqa: E402
 from quarry.config import CONCURRENCY  # noqa: E402
 from quarry.course_api import fetch_questions  # noqa: E402
 from quarry.devset import DevItem, download_gaia_validation, load_dev_set  # noqa: E402
-from quarry.models import AnswerRecord, Task  # noqa: E402
+from quarry.models import AnswerRecord  # noqa: E402
+from quarry.pipeline import FileFetcher  # noqa: E402
 from quarry.scoring import question_scorer, strict_match  # noqa: E402
 
 GAIA_DIR = Path(".cache/gaia")
@@ -46,6 +47,21 @@ def pick_items(items: list[DevItem], task_ids: list[str]) -> list[DevItem]:
         return items
     wanted = set(task_ids)
     return [i for i in items if i.task.task_id in wanted]
+
+
+def select_items(n: int, seed: int, task_ids: list[str]) -> list[DevItem]:
+    """Dev questions, never one of the course's."""
+    metadata = download_gaia_validation(GAIA_DIR)
+    course_ids = {t.task_id for t in fetch_questions()}
+    return pick_items(
+        load_dev_set(metadata, course_ids, ALL_ITEMS if task_ids else n, seed=seed), task_ids
+    )
+
+
+def file_fetcher(items: Sequence[DevItem]) -> FileFetcher:
+    """The files are in the downloaded dataset already."""
+    paths = {i.task.task_id: i.file_path for i in items}
+    return lambda task, _dest: paths.get(task.task_id)
 
 
 def print_scores(
@@ -74,18 +90,10 @@ def print_scores(
 def main(argv: Sequence[str] | None = None, solve_factory: SolveFactory | None = None) -> int:
     args = parse_args(argv)
     console = Console()
-    metadata = download_gaia_validation(GAIA_DIR)
-    course_ids = {t.task_id for t in fetch_questions()}
-    n = ALL_ITEMS if args.task_id else args.n
-    items = pick_items(load_dev_set(metadata, course_ids, n, seed=args.seed), args.task_id)
+    items = select_items(args.n, args.seed, args.task_id)
     if not items:
         console.print("No dev items selected.")
         return 1
-
-    paths = {i.task.task_id: i.file_path for i in items}
-
-    def fetch_file(task: Task, _dest: Path) -> Path | None:
-        return paths.get(task.task_id)
 
     trace_path = Path("traces") / f"dev-{utc_stamp()}.jsonl"
     started = time.monotonic()
@@ -95,7 +103,7 @@ def main(argv: Sequence[str] | None = None, solve_factory: SolveFactory | None =
         trace_path=trace_path,
         force=args.force,
         concurrency=CONCURRENCY,
-        solve_factory=solve_factory or default_solve_factory(WORK_DIR, fetch_file),
+        solve_factory=solve_factory or default_solve_factory(WORK_DIR, file_fetcher(items)),
         console=console,
     )
     print_scores(items, records, console)
