@@ -405,6 +405,23 @@ def test_limited_run_is_not_submitted(owner_env: None, monkeypatch: pytest.Monke
     assert "not submitted" in views[-1].status
 
 
+def test_limited_run_with_a_failure_says_both(
+    owner_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def solve(task: Task) -> AnswerRecord:
+        if task.task_id == "t2":
+            raise RuntimeError("boom")
+        return _record(task.task_id)
+
+    _patch_run(monkeypatch, solve)
+    monkeypatch.setenv("QUARRY_LIMIT", "2")
+    monkeypatch.setenv("SPACE_ID", "Yigtwx/quarry")
+    status = list(app.run_and_submit(OWNER))[-1].status
+    assert "1 of 2 questions failed" in status
+    assert app.LIMITED_RUN in status
+    assert "earlier score" not in status
+
+
 def test_full_run_on_the_space_submits_every_task(
     owner_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

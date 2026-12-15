@@ -194,11 +194,14 @@ def _held_back(records: Sequence[AnswerRecord]) -> str:
 
 def _submit(username: str, records: Sequence[AnswerRecord], limited: bool) -> str:
     """Send the answers if this run may count, and say what happened in one line."""
-    if not ui.should_submit(records):
-        return _held_back(records)
     if limited:
         logger.info("not submitted: partial run")
+        failed = ui.failed_count(records)
+        if failed:
+            return f"{failed} of {len(records)} questions failed, check the logs. {LIMITED_RUN}"
         return LIMITED_RUN
+    if not ui.should_submit(records):
+        return _held_back(records)
     space_id = os.getenv("SPACE_ID")
     if not space_id:
         logger.info("not submitted: local run")
