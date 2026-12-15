@@ -44,3 +44,7 @@ select = ["E", "F", "I", "UP", "B", "ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# The Space installs gradio with its mcp extra, which needs an older pydantic than gradio does.
+constraint-dependencies = ["pydantic<=2.12.5"]

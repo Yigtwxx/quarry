@@ -81,11 +81,11 @@ pandas==3.1.2
     # via quarry
 protobuf==7.37.0
     # via onnxruntime
-pydantic==2.14.4
+pydantic==2.12.5
     # via
     #   anthropic
     #   quarry
-pydantic-core==2.50.5
+pydantic-core==2.41.5
     # via pydantic
 python-chess==1.999
     # via quarry

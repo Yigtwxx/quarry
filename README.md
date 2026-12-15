@@ -1,6 +1,5 @@
 ---
 title: Quarry
-emoji: ⛏️
 colorFrom: gray
 colorTo: yellow
 sdk: gradio
