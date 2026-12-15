@@ -120,7 +120,11 @@ def test_request_params() -> None:
     assert params["cache_control"] == {"type": "ephemeral"}
     assert params["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in params["betas"]
-    assert params["system"] == SYSTEM_PROMPT
+    # A cache mark of its own: the tools and the prompt are the same for every question, and
+    # the automatic mark sits behind the question, where no other request can read it.
+    assert params["system"] == [
+        {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
+    ]
     assert "tool_choice" not in params
     assert "container" not in params
     assert params["messages"] == [{"role": "user", "content": build_user_content(TASK, NO_FILE)}]

@@ -29,6 +29,12 @@ SERVER_TOOLS: list[dict[str, Any]] = [
     {"type": "web_fetch_20260318", "name": "web_fetch", "blocked_domains": list(BLOCKED_DOMAINS)},
     {"type": "code_execution_20260521", "name": "code_execution"},
 ]
+# The tools and the prompt come first and never change, so with a cache mark behind them every
+# question reads what the first one wrote. The mark that cache_control on the request sets
+# moves with the conversation and covers only the question's own later calls.
+CACHED_SYSTEM: list[dict[str, Any]] = [
+    {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
+]
 # A refused request is retried by the API on the fallback model it picks.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Tool inputs stream eagerly, so the SDK can fail to parse one. Ask again this many times.
@@ -49,7 +55,7 @@ class AgentEvent:
 EventSink = Callable[[AgentEvent], None]
 
 
-def _one_line(value: object, limit: int = SUMMARY_INPUT_CHARS) -> str:
+def one_line(value: object, limit: int = SUMMARY_INPUT_CHARS) -> str:
     return " ".join(str(value)[:limit].split())
 
 
@@ -123,7 +129,7 @@ def _describe_error(exc: Exception) -> str:
 
 
 @dataclass
-class _Run:
+class TaskRun:
     """What one solve collects on the way: clock, usage, tool calls, events."""
 
     task: Task
@@ -147,7 +153,7 @@ class _Run:
     def tool(
         self, name: str, kind: Literal["server", "client"], tool_input: object, ok: bool
     ) -> None:
-        summary = f"{name} {_one_line(tool_input)}"
+        summary = f"{name} {one_line(tool_input)}"
         self.tool_calls.append(ToolCall(name, kind, summary, ok=ok, at_s=self.elapsed()))
         self.emit("tool", summary)
 
@@ -188,14 +194,14 @@ class QuarryAgent:
         self, task: Task, attachment: Attachment, on_event: EventSink | None = None
     ) -> AnswerRecord:
         """Answer one task. Never raises: every failure comes back as a record."""
-        run = _Run(task, on_event, started_at=time.time(), start=time.monotonic())
-        run.emit("start", _one_line(task.question))
+        run = TaskRun(task, on_event, started_at=time.time(), start=time.monotonic())
+        run.emit("start", one_line(task.question))
         try:
             return self._loop(task, attachment, run)
         except Exception as exc:
             return run.finish("error", error=_describe_error(exc))
 
-    def _loop(self, task: Task, attachment: Attachment, run: _Run) -> AnswerRecord:
+    def _loop(self, task: Task, attachment: Attachment, run: TaskRun) -> AnswerRecord:
         messages: list[dict[str, Any]] = [
             {"role": "user", "content": build_user_content(task, attachment)}
         ]
@@ -220,7 +226,7 @@ class QuarryAgent:
             params: dict[str, Any] = {
                 "model": MODEL,
                 "max_tokens": MAX_TOKENS,
-                "system": SYSTEM_PROMPT,
+                "system": CACHED_SYSTEM,
                 "messages": messages,
                 "tools": tools,
                 "thinking": {"type": "adaptive"},
