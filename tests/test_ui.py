@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import threading
@@ -12,17 +13,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import app  # noqa: E402
 from quarry import pipeline  # noqa: E402
-from quarry.agent import AgentEvent  # noqa: E402
+from quarry.agent import SERVER_TOOLS, AgentEvent  # noqa: E402
 from quarry.attachments import Attachment  # noqa: E402
 from quarry.course_api import SubmitReplyError  # noqa: E402
 from quarry.models import AnswerRecord, Task, ToolCall  # noqa: E402
 from quarry.runner import SolveFn  # noqa: E402
+from quarry.tools import CLIENT_TOOLS  # noqa: E402
 from quarry.tools.errors import ToolError  # noqa: E402
 from quarry.ui import (  # noqa: E402
+    OfficialRun,
     RunningTask,
     account_html,
     block_field_svg,
     can_run,
+    official_html,
+    official_timeline_html,
     ordered_answers,
     page_title,
     progress_html,
@@ -718,6 +723,93 @@ def test_events_reach_the_page_between_records(
 def test_showcase_is_empty_without_a_trace_file(tmp_path: Path) -> None:
     assert app.load_showcase(tmp_path / "missing.jsonl") == []
     assert not os.path.exists(tmp_path / "missing.jsonl")
+
+
+def _official() -> OfficialRun:
+    run = app.load_official(app.OFFICIAL_PATH)
+    assert run is not None
+    return run
+
+
+def test_official_run_file_holds_no_question_answer_or_tool_input() -> None:
+    data = json.loads(app.OFFICIAL_PATH.read_text(encoding="utf-8"))
+    assert set(data) == {"date", "correct", "questions"}
+    assert len(data["questions"]) == 20
+    known = set(CLIENT_TOOLS) | {tool["name"] for tool in SERVER_TOOLS} | {"bash_code_execution"}
+    for question in data["questions"]:
+        assert set(question) == {"status", "started_s", "duration_s", "cost_usd", "tools"}
+        assert question["status"] == "ok"
+        for tool in question["tools"]:
+            assert set(tool) == {"name", "ok", "at_s"}
+            assert tool["name"] in known
+
+
+def test_official_run_is_drawn_as_a_finished_run() -> None:
+    page = official_html(_official())
+    assert "Twenty of twenty correct." in page
+    assert "The official run took 3m 59s and cost $1.30." in page
+    assert ">03:59<" in page  # the headline and the counter round the same way
+    assert "15 December 2026" in page
+    assert page.split("<figcaption")[0].count("<polygon") == 60  # twenty whole blocks
+    assert page.split("<figcaption")[0].count("<circle") == 2  # two recovered from a failed tool
+    for live_only in ("In progress", "in progress", "waiting", "FIG 0.2", "so far"):
+        assert live_only not in page
+
+
+def test_official_timeline_fills_its_axis() -> None:
+    page = official_timeline_html(_official())
+    assert "4 min" in page and "8 min" not in page
+    assert ">t-01<" in page and ">t-20<" in page
+    for live_only in ("in progress", "waiting", "now ·"):
+        assert live_only not in page
+
+
+@pytest.mark.parametrize("text", [None, "not json", "[]", '{"date": "2026-12-15"}'])
+def test_page_does_without_an_unreadable_official_run(tmp_path: Path, text: str | None) -> None:
+    path = tmp_path / "official.json"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    assert app.load_official(path) is None
+
+
+@pytest.mark.filterwarnings("ignore:Gradio does not support OAuth")
+def test_official_run_fills_the_page_until_a_run_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("gradio.oauth._get_mocked_oauth_info", lambda: {})
+    demo = app.build_demo(tmp_path / "missing.jsonl")
+    blocks = list(demo.blocks.values())
+
+    def holding(text: str) -> list[object]:
+        return [b for b in blocks if text in str(getattr(b, "value", ""))]
+
+    assert holding("Twenty of twenty correct.")
+    assert not holding("Nothing has run yet.")
+    (recorded,) = [b for b in blocks if "q-official" in (getattr(b, "elem_classes", None) or [])]
+    (table,) = holding("listed here once a run starts")
+    (trace,) = holding("steps of the last finished question")
+    assert recorded.visible and not table.visible and not trace.visible
+
+    (step,) = [fn for fn in demo.fns.values() if fn.name == "stream"]
+    view = app.RunView("Running", table="<p>rows</p>", trace="<p>steps</p>", fresh=True)
+    monkeypatch.setattr(app, "run_and_submit", lambda profile: iter([app.RunView("no"), view]))
+    refused, started = list(step.fn(OWNER))
+    assert recorded not in refused  # a visitor who presses Run keeps the page
+    assert started[recorded].visible is False
+    assert started[table].visible is True and started[table].value == "<p>rows</p>"
+    assert started[trace].visible is True and started[trace].value == "<p>steps</p>"
+    assert {recorded, table, trace} <= set(step.outputs)
+
+
+@pytest.mark.filterwarnings("ignore:Gradio does not support OAuth")
+def test_page_without_an_official_run_starts_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("gradio.oauth._get_mocked_oauth_info", lambda: {})
+    demo = app.build_demo(tmp_path / "missing.jsonl", tmp_path / "missing.json")
+    values = [str(getattr(b, "value", "")) for b in demo.blocks.values() if b.visible]
+    assert any("Nothing has run yet." in value for value in values)
+    assert any("listed here once a run starts" in value for value in values)
 
 
 def test_page_title_counts_only_during_a_run() -> None:

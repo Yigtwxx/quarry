@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -25,7 +26,7 @@ from quarry import ui
 from quarry.agent import AgentEvent, QuarryAgent
 from quarry.config import OWNER_ENV
 from quarry.course_api import SubmitReplyError, agent_code_url, fetch_questions, submit_answers
-from quarry.models import AnswerRecord, Task
+from quarry.models import AnswerRecord, Task, ToolCall
 from quarry.pipeline import (
     fetch_task_file,
     fetch_task_files,
@@ -42,6 +43,7 @@ logger = logging.getLogger("quarry.app")
 
 LIMIT_ENV = "QUARRY_LIMIT"  # solve only the first N questions; such a run is never submitted
 SHOWCASE_PATH = Path(__file__).resolve().parent / "showcase" / "traces.jsonl"
+OFFICIAL_PATH = SHOWCASE_PATH.with_name("official.json")
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 REPO_URL = "https://github.com/Yigtwxx/quarry"
 TICK_S = 1.0  # redraw at least this often, so the clock and the running bars keep moving
@@ -404,6 +406,34 @@ def load_showcase(path: Path) -> list[AnswerRecord]:
     return list(records.values())
 
 
+def load_official(path: Path) -> ui.OfficialRun | None:
+    """The graded run's timings and tool names. None when there is no readable file."""
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        records = [
+            AnswerRecord(
+                task_id=ui.task_label(index),
+                question="",
+                answer="",
+                status=question["status"],
+                tool_calls=[
+                    ToolCall(tool["name"], "client", "", ok=tool["ok"], at_s=tool["at_s"])
+                    for tool in question["tools"]
+                ],
+                cost_usd=question["cost_usd"],
+                duration_s=question["duration_s"],
+                started_at=question["started_s"],
+            )
+            for index, question in enumerate(data["questions"])
+        ]
+        return ui.OfficialRun(date.fromisoformat(data["date"]), data["correct"], records)
+    except (ValueError, TypeError, KeyError):
+        logger.warning("could not read %s", path.name)
+        return None
+
+
 # --- page ---------------------------------------------------------------------------------
 
 
@@ -510,8 +540,9 @@ solved every question from scratch and sent whatever came out.</li>
 <h2>Who can press Run</h2>
 <p>The Space runs on its owner's Anthropic key, so the server checks the signed-in Hugging
 Face username and turns everyone else away before a single API call goes out. The answers to
-the course questions are shown only to the owner, during the run. Visitors get the Showcase
-tab, which holds recorded runs of a few demo questions that are not from GAIA.</p>
+the course questions are shown only to the owner, during the run. Visitors see the official
+run on the Run tab, without its questions and answers, and the Showcase tab has full traces of
+a few demo questions that are not from GAIA.</p>
 <p>Once started, a run goes on when the tab is closed and submits its answers itself. If
 nothing was answered, or more than a quarter of the questions failed, it is not submitted,
 so the score already on the leaderboard stays.</p>
@@ -603,6 +634,7 @@ footer { display: none !important; }
 }
 .q-now { grid-column: 1 / 4; grid-row: 9; }
 .q-page > .q-table { grid-column: 1 / 4; grid-row: 10; margin-top: 32px; }
+.q-page > .q-official { grid-column: 1 / -1; grid-row: 9; }
 .q-page > .q-trace {
   grid-column: 5; grid-row: 9 / 12; align-self: start;
   border-left: 1px solid #23252a; padding-left: 28px;
@@ -690,17 +722,17 @@ footer { display: none !important; }
 
 @media (max-width: 900px) {
   #q-tabs > .tab-wrapper { padding-bottom: 74px; }
-  #q-account { top: 72px; left: var(--q-inset); right: auto; }
+  #q-account { top: 72px; left: var(--q-inset); right: auto; flex-direction: row-reverse; }
   .q-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40px repeat(7, auto); }
   .q-head, .q-page > .q-cta, .q-fig, .q-counters, .q-now, .q-page > .q-table,
-  .q-page > .q-trace, .q-page > .tl-open { grid-column: 1; }
+  .q-page > .q-trace, .q-page > .q-official, .q-page > .tl-open { grid-column: 1; }
   .q-head { grid-row: 2; }
   .q-page > .q-cta { grid-row: 3; }
   .q-fig, .q-page > .tl-open { grid-row: 4; }
   .q-fig { border-left: 0; padding-left: 0; margin-top: 40px; }
   .q-page > .tl-open { margin-top: 40px; }
   .q-counters { grid-row: 5; margin-top: 40px; }
-  .q-now { grid-row: 6; margin-top: 40px; }
+  .q-now, .q-page > .q-official { grid-row: 6; margin-top: 40px; }
   .q-page > .q-table { grid-row: 7; }
   .q-page > .q-trace { grid-row: 8; border-left: 0; padding-left: 0; margin-top: 40px; }
   .tl-modal { padding-top: 24px; }
@@ -748,8 +780,12 @@ def _html(value: str, **kwargs: Any) -> gr.HTML:  # noqa: ANN401
     return gr.HTML(value, apply_default_css=False, js_on_load=None, **kwargs)
 
 
-def build_demo(showcase_path: Path = SHOWCASE_PATH) -> gr.Blocks:
+def build_demo(
+    showcase_path: Path = SHOWCASE_PATH, official_path: Path = OFFICIAL_PATH
+) -> gr.Blocks:
     """Lay the page out and wire the events. Launching is left to the caller."""
+    # The Run tab shows the graded run until the owner starts a new one.
+    official = load_official(official_path)
     # The touch icon is the one file the page fetches from assets/ by URL.
     gr.set_static_paths(paths=[ASSETS_DIR])
     with gr.Blocks(title=ui.PAGE_TITLE, fill_width=True) as demo:
@@ -764,17 +800,35 @@ def build_demo(showcase_path: Path = SHOWCASE_PATH) -> gr.Blocks:
         with gr.Tabs(elem_id="q-tabs"):
             with gr.Tab("Run", id="run"):
                 with gr.Column(elem_classes="q-page"):
-                    progress = _html(ui.progress_html([], {}, 0, 0.0, 0.0), elem_classes="q-flat")
+                    progress = _html(
+                        ui.official_html(official)
+                        if official
+                        else ui.progress_html([], {}, 0, 0.0, 0.0),
+                        elem_classes="q-flat",
+                    )
                     with gr.Column(elem_classes="q-cta"):
                         with gr.Row(elem_classes="q-cta-row"):
                             run_button = gr.Button(RUN_LABEL, elem_id="q-run")
                             _html(RUN_NOTE_HTML, elem_classes="q-note")
                         status = _html("", elem_id="q-status")
-                    open_timeline = gr.Button("Open the timeline", elem_classes="q-icon tl-open")
-                    table = _html(
-                        ui.table_html(ui.records_table([], {}, ())), elem_classes="q-table"
+                    recorded = _html(
+                        ui.official_timeline_html(official) if official else "",
+                        elem_classes="q-official",
+                        visible=official is not None,
                     )
-                    trace = _html(ui.trace_html(None), elem_classes="q-trace")
+                    open_timeline = gr.Button(
+                        "Open the timeline",
+                        elem_classes="q-icon tl-open",
+                        visible=official is None,
+                    )
+                    table = _html(
+                        ui.table_html(ui.records_table([], {}, ())),
+                        elem_classes="q-table",
+                        visible=official is None,
+                    )
+                    trace = _html(
+                        ui.trace_html(None), elem_classes="q-trace", visible=official is None
+                    )
                 with gr.Column(visible=False, elem_classes="tl-modal") as modal:
                     with gr.Column(elem_classes="tl-dialog"):
                         _html(TIMELINE_TITLE_HTML)
@@ -820,6 +874,11 @@ def build_demo(showcase_path: Path = SHOWCASE_PATH) -> gr.Blocks:
             ):
                 if value is not None:
                     updates[component] = value
+            if view.fresh:  # a run takes the graded one's place on the page
+                updates[recorded] = gr.HTML(visible=False)
+                updates[open_timeline] = gr.Button(visible=True)
+                updates[table] = gr.HTML(view.table, visible=True)
+                updates[trace] = gr.HTML(view.trace, visible=True)
             if view.button is not None:
                 updates[run_button] = gr.Button(view.button, interactive=False)
             if view.title is not None:
@@ -851,6 +910,8 @@ def build_demo(showcase_path: Path = SHOWCASE_PATH) -> gr.Blocks:
                 timeline,
                 table,
                 trace,
+                recorded,
+                open_timeline,
                 run_button,
                 page_title,
                 *accordions,

@@ -40,7 +40,7 @@ While a run is going, the Space shows which questions are done and, for each one
 
 ## Who can press Run
 
-The Space runs on my Anthropic key, so the server checks the signed-in Hugging Face username and turns away anyone who isn't me before a single API call goes out. Visitors get a Showcase tab instead, with recorded traces of three demo questions (none of them from GAIA). To run it on your own key, duplicate the Space, add `ANTHROPIC_API_KEY` as a secret and set `QUARRY_OWNER` to your username. The attachments also need an `HF_TOKEN` secret from an account that has accepted the [GAIA dataset](https://huggingface.co/datasets/gaia-benchmark/GAIA) terms.
+The Space runs on my Anthropic key, so the server checks the signed-in Hugging Face username and turns away anyone who isn't me before a single API call goes out. Visitors see the official run instead: how long each question took, which tools it called and when, but not the questions or the answers. The Showcase tab has full traces of three demo questions (none of them from GAIA). To run it on your own key, duplicate the Space, add `ANTHROPIC_API_KEY` as a secret and set `QUARRY_OWNER` to your username. The attachments also need an `HF_TOKEN` secret from an account that has accepted the [GAIA dataset](https://huggingface.co/datasets/gaia-benchmark/GAIA) terms.
 
 ## Results
 

@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 import pandas as pd
@@ -85,6 +86,23 @@ class RunningTask:
     tool_times: list[float]  # seconds since started_at, one per tool call seen so far
     failed_tool_times: list[float]
     last_step: str  # "web_fetch · {'url': 'https://...'}"
+
+
+@dataclass(frozen=True)
+class OfficialRun:
+    """The graded run as the page shows it: timings and tool names, no questions or answers."""
+
+    day: date
+    correct: int  # the score the course gave it
+    records: list[AnswerRecord]  # in question order, started_at in seconds into the run
+
+    @property
+    def elapsed(self) -> float:
+        return max(record.started_at + record.duration_s for record in self.records)
+
+    @property
+    def cost_usd(self) -> float:
+        return sum(record.cost_usd for record in self.records)
 
 
 @dataclass(frozen=True)
@@ -524,11 +542,10 @@ def block_field_svg(states: Sequence[BlockState], recovered: Collection[int]) ->
     left, top_edge = min(xs, default=0.0) - 8, min(ys, default=0.0) - 8
     width = max(xs, default=0.0) - left + 50  # room for a label right of the last column
     height = max(ys, default=0.0) - top_edge + 8
-    counts = {name: sum(1 for s in states if s == name) for name in ("done", "run", "wait")}
-    label = (
-        f"{len(states)} blocks in an isometric grid: {counts['done']} finished, "
-        f"{counts['run']} in progress in lime, {counts['wait']} waiting as dashed outlines"
-    )
+    looks = {"done": "finished", "run": "in progress in lime", "wait": "waiting as dashed outlines"}
+    counts = {name: sum(1 for state in states if state == name) for name in looks}
+    parts = [f"{counts[name]} {look}" for name, look in looks.items() if counts[name]]
+    label = f"{len(states)} blocks in an isometric grid: {', '.join(parts)}"
     return (
         f'<svg role="img" aria-label="{label}" '
         f'viewBox="{left:.1f} {top_edge:.1f} {width:.1f} {height:.1f}" '
@@ -605,6 +622,9 @@ def _hero_text(
     return lead, " ".join(rest)
 
 
+_BIG = "font: 510 34px/1.1 Inter, sans-serif; margin-top: 10px"
+
+
 def _counter(label: str, value: str, last: bool = False, first: bool = False) -> str:
     padding = "22px 20px 22px 0" if first else "22px 20px"
     border = "" if last else f"; border-right: 1px solid {LINE}"
@@ -620,7 +640,6 @@ def _counters(slots: Sequence[_Slot], elapsed: float, spent: float) -> str:
     live = [s.live for s in slots if s.live is not None]
     calls = sum(len(s.record.tool_calls) for s in slots if s.record is not None)
     calls += sum(len(task.tool_times) for task in live)
-    big = "font: 510 34px/1.1 Inter, sans-serif; margin-top: 10px"
     dot = (
         f'<span class="live" style="width: 6px; height: 6px; border-radius: 50%; '
         f'background: {LIME}"></span>'
@@ -628,24 +647,30 @@ def _counters(slots: Sequence[_Slot], elapsed: float, spent: float) -> str:
         else ""
     )
     cells = [
-        _counter(
-            "Answered",
-            f'<div style="{big}; font-variant-numeric: tabular-nums">{answered}'
-            f'<span style="color: {FAINT}"> / {len(slots)}</span></div>',
-            first=True,
-        ),
+        _counter("Answered", _share(answered, len(slots)), first=True),
         _counter(
             f"{dot}In progress",
-            f'<div style="{big}; color: {LIME if live else FAINT}">{len(live)}</div>',
+            f'<div style="{_BIG}; color: {LIME if live else FAINT}">{len(live)}</div>',
         ),
-        _counter("Tool calls", f'<div style="{big}">{calls}</div>'),
-        _counter("Spent so far", f'<div style="{big}">${spent:.2f}</div>'),
-        _counter(
-            "Elapsed",
-            f'<div style="font: 400 30px/1.15 {MONO}; margin-top: 10px">{_clock(elapsed)}</div>',
-            last=True,
-        ),
+        _counter("Tool calls", f'<div style="{_BIG}">{calls}</div>'),
+        _counter("Spent so far", f'<div style="{_BIG}">${spent:.2f}</div>'),
+        _counter("Elapsed", _clock_value(elapsed), last=True),
     ]
+    return _counter_row(cells)
+
+
+def _share(count: int, total: int) -> str:
+    return (
+        f'<div style="{_BIG}; font-variant-numeric: tabular-nums">{count}'
+        f'<span style="color: {FAINT}"> / {total}</span></div>'
+    )
+
+
+def _clock_value(seconds: float) -> str:
+    return f'<div style="font: 400 30px/1.15 {MONO}; margin-top: 10px">{_clock(seconds)}</div>'
+
+
+def _counter_row(cells: Sequence[str]) -> str:
     return (
         '<section class="q-counters" aria-label="Run counters"><div style="display: grid; '
         f'grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))">{"".join(cells)}</div>'
@@ -691,6 +716,39 @@ def _legend(items: Sequence[tuple[str, str]]) -> str:
     return spans
 
 
+_ANSWERED_KEY = (f"width: 10px; height: 10px; border: 1px solid {TEXT}", "answered")
+_RECOVERED_KEY = (
+    f"width: 6px; height: 6px; border-radius: 50%; background: {CORAL}",
+    "a tool failed, recovered",
+)
+
+
+def _headline(lead: str, rest: str) -> str:
+    return (
+        f'<div class="q-head"><h1 style="margin: 0; font-size: clamp(32px, 5vw, 46px); '
+        f'line-height: 1.08; font-weight: 510; letter-spacing: -0.03em; color: {TEXT}">'
+        f'{_esc(lead)} <span style="color: {MUTED}">{_esc(rest)}</span></h1></div>'
+    )
+
+
+def _figure(
+    slots: Sequence[_Slot], title: str, note: str, legend: Sequence[tuple[str, str]]
+) -> str:
+    """FIG 0.1: the blocks between their title line and their legend."""
+    field = block_field_svg(
+        [slot.state for slot in slots],
+        {index for index, slot in enumerate(slots) if slot.recovered},
+    )
+    return (
+        f'<figure class="q-fig"><div class="q-fig-head" style="font: 400 12px {MONO}; '
+        f'color: {MUTED}"><span>FIG 0.1 · {title}</span>'
+        f'<span class="q-fig-note">{note}</span></div>'
+        f"{field}"
+        '<figcaption style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; '
+        f'color: {MUTED}; margin-top: 8px">{_legend(legend)}</figcaption></figure>'
+    )
+
+
 def progress_html(
     records: Sequence[AnswerRecord],
     running: Mapping[str, RunningTask],
@@ -708,41 +766,47 @@ def progress_html(
     elapsed = max(0.0, now - run_started_at) if started else 0.0
     spent = sum(record.cost_usd for record in records)
     lead, rest = _hero_text(slots, started, elapsed, spent)
-    field = block_field_svg(
-        [slot.state for slot in slots],
-        {index for index, slot in enumerate(slots) if slot.recovered},
-    )
-    legend = _legend(
-        [
-            (f"width: 10px; height: 10px; border: 1px solid {TEXT}", "answered"),
-            (
-                f"width: 10px; height: 10px; border: 1px solid {LIME}; "
-                "background: rgba(188,255,47,.16)",
-                "in progress",
-            ),
-            (f"width: 10px; height: 10px; border: 1px dashed {FAINT}", "waiting"),
-            (
-                f"width: 6px; height: 6px; border-radius: 50%; background: {CORAL}",
-                "a tool failed, recovered",
-            ),
-        ]
-    )
+    legend = [
+        _ANSWERED_KEY,
+        (
+            f"width: 10px; height: 10px; border: 1px solid {LIME}; "
+            "background: rgba(188,255,47,.16)",
+            "in progress",
+        ),
+        (f"width: 10px; height: 10px; border: 1px dashed {FAINT}", "waiting"),
+        _RECOVERED_KEY,
+    ]
+    note = f"{len(slots)} blocks · {CONCURRENCY} at a time"
     return (
         # The pulse restarts whenever this markup is replaced. A negative delay taken from
         # the clock puts it back where it was, so it does not stutter on every update.
         f'<div class="q-progress" style="--q-phase: -{now % PULSE_S:.2f}s">'
-        f'<div class="q-head"><h1 style="margin: 0; font-size: clamp(32px, 5vw, 46px); '
-        f'line-height: 1.08; font-weight: 510; letter-spacing: -0.03em; color: {TEXT}">'
-        f'{_esc(lead)} <span style="color: {MUTED}">{_esc(rest)}</span></h1></div>'
-        f'<figure class="q-fig"><div class="q-fig-head" style="font: 400 12px {MONO}; '
-        f'color: {MUTED}"><span>FIG 0.1 · THE RUN</span>'
-        f'<span class="q-fig-note">{len(slots)} blocks · {CONCURRENCY} at a time</span></div>'
-        f"{field}"
-        '<figcaption style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; '
-        f'color: {MUTED}; margin-top: 8px">{legend}</figcaption></figure>'
+        f"{_headline(lead, rest)}"
+        f"{_figure(slots, 'THE RUN', note, legend)}"
         f"{_counters(slots, elapsed, spent)}"
         f"{_now_lines(slots, started)}"
         "</div>"
+    )
+
+
+def official_html(run: OfficialRun) -> str:
+    """The top of the Run view while nobody is running it: the graded run, finished."""
+    slots = [_Slot(record) for record in run.records]
+    total = len(slots)
+    calls = sum(len(record.tool_calls) for record in run.records)
+    cells = [
+        _counter("Correct", _share(run.correct, total), first=True),
+        _counter("Tool calls", f'<div style="{_BIG}">{calls}</div>'),
+        _counter("Cost", f'<div style="{_BIG}">${run.cost_usd:.2f}</div>'),
+        _counter("Time", _clock_value(round(run.elapsed)), last=True),
+    ]
+    lead = f"{_word(run.correct).capitalize()} of {_word(total)} correct."
+    rest = f"The official run took {_span(run.elapsed)} and cost ${run.cost_usd:.2f}."
+    day = f"{run.day.day} {run.day:%B %Y}"
+    return (
+        f'<div class="q-progress">{_headline(lead, rest)}'
+        f"{_figure(slots, 'THE OFFICIAL RUN', day, [_ANSWERED_KEY, _RECOVERED_KEY])}"
+        f"{_counter_row(cells)}</div>"
     )
 
 
@@ -772,11 +836,12 @@ def timeline_html(
     run_started_at: float,
     now: float,
     order: Sequence[str] = (),
+    min_axis_s: float = MIN_AXIS_S,
 ) -> str:
     """The timeline dialog's body: legend, one row per task, and the minute axis."""
     slots = _slots(records, running, total, order)
     elapsed = max(0.0, now - run_started_at)
-    minutes = math.ceil(max(elapsed, MIN_AXIS_S) / 60)
+    minutes = math.ceil(max(elapsed, min_axis_s) / 60)
     axis_s = minutes * 60
     in_flight = any(slot.record is None for slot in slots)
     now_left = _pct(elapsed / axis_s * 100)
@@ -849,7 +914,7 @@ def timeline_html(
     legend = _legend(
         [
             (f"width: 18px; height: 6px; background: {BAR}", "answered"),
-            (f"width: 18px; height: 6px; background: {LIME}", "in progress"),
+            *([(f"width: 18px; height: 6px; background: {LIME}", "in progress")] * in_flight),
             (
                 f"width: 18px; height: 6px; background: linear-gradient(90deg, {BAR} 0 8px, "
                 f"{GROUND} 8px 10px, {BAR} 10px)",
@@ -867,4 +932,18 @@ def timeline_html(
         f'<div style="position: relative; height: 40px; border-top: 1px solid {DIM}; '
         f'font: 400 11px {MONO}; color: {MUTED}">{"".join(labels)}</div><span></span></div>'
         "</div></div>"
+    )
+
+
+def official_timeline_html(run: OfficialRun) -> str:
+    """The graded run over time, drawn on the page itself under FIG 0.1."""
+    order = [record.task_id for record in run.records]
+    rows = timeline_html(run.records, {}, len(order), 0.0, run.elapsed, order, min_axis_s=60)
+    return (
+        f'<div style="font: 400 12px {MONO}; color: {MUTED}; padding-bottom: 12px; '
+        f'border-bottom: 1px solid {LINE}">FIG 0.2 · ONE ROW PER QUESTION</div>'
+        f'<p style="margin: 16px 0; max-width: 68ch; font-size: 15px; color: {MUTED}">'
+        "Four questions run at a time, and each mark on a bar is a tool call. The questions "
+        "and answers are left out because other people are still taking the course.</p>"
+        f"{rows}"
     )
