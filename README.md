@@ -10,7 +10,7 @@ app_file: app.py
 pinned: false
 hf_oauth: true
 hf_oauth_expiration_minutes: 480
-short_description: Claude Opus 5.5 agent for the HF Agents Course GAIA final
+short_description: Claude agent, 20/20 on the HF Agents Course GAIA final
 ---
 
 # quarry
