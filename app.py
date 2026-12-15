@@ -500,7 +500,9 @@ the repo.</li>
 other people's submissions live.</li>
 <li>Tuning happens on GAIA validation questions outside the course's 20, and only as general
 fixes. Nothing is aimed at a single question.</li>
-<li>The official submission happens only from this Space. The local scripts never submit.</li>
+<li>The official run is made once, from the owner's computer, with the same code. YouTube
+asks this Space to prove it isn't a bot, so the agent can't watch videos here. The script
+solves every question from scratch and sends whatever comes out.</li>
 </ul>
 <h2>Who can press Run</h2>
 <p>The Space runs on its owner's Anthropic key, so the server checks the signed-in Hugging

@@ -47,6 +47,7 @@ def test_run_local_caches_and_traces(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert calls == ["s1"]
 
 
-def test_scripts_never_call_submit() -> None:
+def test_only_the_official_script_submits() -> None:
     for script in Path(run_local.__file__).parent.glob("*.py"):
-        assert "submit" not in script.read_text().lower().replace("never submits", "")
+        if script.name != "official_run.py":
+            assert "submit" not in script.read_text().lower().replace("never submits", "")
