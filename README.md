@@ -17,7 +17,7 @@ short_description: Claude Opus 5.5 agent for the HF Agents Course GAIA final
 
 An agent for the final assignment of the Hugging Face [Agents Course](https://huggingface.co/learn/agents-course) (Unit 4). The course hands out 20 questions from GAIA Level 1, the kind where you have to read an old Wikipedia revision, sum a spreadsheet column, listen to a voice memo or find the best move in a chess position before you can answer, and it scores them by exact match. Quarry answers them with Claude Opus 5.5. The code runs in a public Hugging Face Space, and the same code runs on my computer.
 
-**Status:** the agent and the Space app work, but the official run hasn't happened yet, so there's no score. On 15 GAIA validation questions from outside the course's 20 it got 14 right, for $0.96 in API calls.
+**Result:** 20 out of 20 on the official run, for $1.30 in API calls. On 15 GAIA validation questions from outside the course's 20 it got 14 right, for $0.96.
 
 ## How it works
 
@@ -36,7 +36,7 @@ While a run is going, the Space shows which questions are done and, for each one
 - No answers in the code: no branching on task IDs or question text, no answer cache in the repo.
 - The agent can't search or open Hugging Face sites, which is where the GAIA dataset and other people's submissions live.
 - I tune against GAIA validation questions outside the course's 20 and only make general fixes, like a formatting rule or better tool error handling. Nothing aimed at a single question.
-- The official run is made once, from my computer, with `scripts/official_run.py`. I wanted to make it from the Space, but YouTube asks the Space to prove it isn't a bot, so the agent can't watch videos there. The script solves every question from scratch and sends whatever comes out. No other script calls `/submit`.
+- I made the official run once, from my computer, with `scripts/official_run.py`. I wanted to make it from the Space, but YouTube asks the Space to prove it isn't a bot, so the agent can't watch videos there. The script solves every question from scratch and sends whatever comes out. No other script calls `/submit`.
 
 ## Who can press Run
 
@@ -44,7 +44,14 @@ The Space runs on my Anthropic key, so the server checks the signed-in Hugging F
 
 ## Results
 
-Nothing yet. After the official run this section gets the score, the total cost and the wall-clock time, next to a smolagents version that uses the same tools on the same dev questions, so the comparison is measured rather than guessed.
+| | Correct | Cost | Time |
+|---|---|---|---|
+| Official run, the course's 20 questions | 20 of 20 | $1.30 | 4 min |
+| GAIA validation, 15 other questions | 14 of 15 | $0.96 | |
+
+Before the official run I had tested the agent on the same 20 questions: one full run and a few partial ones, none of them submitted or scored. The validation questions are the better guide to how it does on something new.
+
+Still to come: a smolagents version with the same tools on the same validation questions, so I can measure what skipping the framework bought me.
 
 ## License
 
